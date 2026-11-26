@@ -56,6 +56,7 @@ import { LibraryView } from "./library/LibraryView";
 import { ReviewIndex } from "./review/ReviewIndex";
 import { SourceRestoreStrip, useSourceRestore } from "./review/SourceRestore";
 import { ExportView } from "./export/ExportView";
+import { ClipPlayerDialog, type ClipPlayerState } from "./export/ClipPlayerDialog";
 import { SettingsPage, type SettingsSection } from "./settings/SettingsPage";
 import { HypeMeter, PostingCoach, postFirstId } from "./review/PostingCoach";
 import { waitingSessions, type ChecklistStep } from "./home/homeModel";
@@ -290,6 +291,8 @@ export default function StudioApp() {
   const closeDeleteModal = useCallback(() => setDeleteTarget(null), []);
   const closeBulkDeleteModal = useCallback(() => setBulkDeleteTargets([]), []);
   const closeShareHandoff = useCallback(() => setShareHandoff(null), []);
+  const [clipPlayer, setClipPlayer] = useState<ClipPlayerState | null>(null);
+  const closeClipPlayer = useCallback(() => setClipPlayer(null), []);
   // Onboarding is not Esc-dismissable: the system check step sets the
   // processing route, and skipping is an explicit control on the later steps.
   const keepOnboardingOpen = useCallback(() => {}, []);
@@ -297,6 +300,10 @@ export default function StudioApp() {
   const bulkDeleteDialogRef = useModalFocus<HTMLDivElement>(bulkDeleteTargets.length > 0, closeBulkDeleteModal);
   const onboardingDialogRef = useModalFocus<HTMLDivElement>(onboardingOpen, keepOnboardingOpen);
   const shareDialogRef = useModalFocus<HTMLDivElement>(!!shareHandoff, closeShareHandoff);
+  const clipPlayerRef = useModalFocus<HTMLDivElement>(!!clipPlayer, closeClipPlayer);
+  // The player belongs to Export; leaving the page (sidebar, palette, a
+  // shortcut) closes it so its focus trap and audio go with it.
+  useEffect(() => { if (view !== "clips") setClipPlayer(null); }, [view]);
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((a, b) => sessionRecency(b) - sessionRecency(a)),
@@ -1882,6 +1889,7 @@ export default function StudioApp() {
                 onExportSelected={exportSelectedClips}
                 onExportIds={(ids) => { void exportClipIds(ids); }}
                 onEdit={(session, clip) => openClipInCuttingRoom(session.id, clip, "clips")}
+                onPlay={(items, index) => setClipPlayer({ items, index })}
                 onView={goTo}
                 onChangeFormat={() => openSettings("clips")}
               />
@@ -1950,6 +1958,17 @@ export default function StudioApp() {
 
       {/* Export is only half the job — this hands the finished files off to the
           places they get posted. No accounts are connected; it opens pages. */}
+      {/* Outside Export's ViewPanel: a hidden panel would keep the video playing. */}
+      <ClipPlayerDialog
+        player={clipPlayer}
+        selectedIds={selectedExportIds}
+        dialogRef={clipPlayerRef}
+        onIndex={(index) => setClipPlayer((current) => current && { ...current, index })}
+        onEdit={({ session, clip }) => { setClipPlayer(null); openClipInCuttingRoom(session.id, clip, "clips"); }}
+        onToggleSelect={toggleExportSelected}
+        onClose={closeClipPlayer}
+      />
+
       <ShareHandoffDialog
         open={!!shareHandoff}
         folder={shareHandoff?.folder ?? ""}

@@ -21,11 +21,12 @@ VOD, whose gate stayed off. The research detector (44.1 kHz stereo) measured
 Gating the audio before transcription was worse (it changes and loses the
 streamer's words) and is not used.
 
-No smoothing: on the same words, dropping a kept word stranded between two
-dropped ones lost one more streamer word and removed no teammate word, and
-keeping a dropped word between two kept ones brought one teammate word back
-and saved no streamer word. One-word caption chunks went from 10% of the
-decode's chunks to 12% filtered.
+One smoothing rule, HOLE_* below: a hole of one or two dropped words inside
+a kept sentence is filled when the detector still half-believes it. The
+ungated version (any dropped word between two kept ones) was measured on the
+labelled decodes above and brought one teammate word back for none saved;
+dropping a kept word stranded between two dropped ones lost one more streamer
+word and removed no teammate word, and is not used.
 
 Each VOD passes a gate first (dominant_voice.VoiceMap.active): a solo stream
 has no second voice population and is never filtered. When a streamer's
@@ -71,6 +72,21 @@ LONE_SURE_AT = 0.97
 LONE_QUIET_SEC = 3.0
 # Kept words closer than this, with no dropped word between, are one burst.
 LONE_RUN_GAP_SEC = 1.0
+
+# A hole: one or two consecutive dropped words with a kept word on each side,
+# each pause no longer than HOLE_GAP_SEC (asr.CHUNK_GAP_SEC: the caption
+# writer never chunks across a longer one), every hole word scoring at least
+# HOLE_FLOOR. Without it the filter punches words out of the streamer's own
+# sentences: "Y'all watched [each other] the same [time.]", "right [in] the
+# brain" (IvyBloomz 2931874385, reported 2026-11-25). MEASURED 2026-11-25 over
+# the whole scan transcripts of four IvyBloomz squad VODs (44,069 words, 13,269
+# dropped): fills 220 words in 174 holes; a 40-hole read found mid-sentence
+# streamer words throughout ("Penguins [can't] fly", "Please [help me.]") and
+# no teammate interjection. Teammate words score ~0.00, so the floor keeps a
+# teammate's word that lands between two of hers out (61 holes left alone).
+HOLE_MAX_WORDS = 2
+HOLE_GAP_SEC = 0.9
+HOLE_FLOOR = 0.15
 
 # Weak labels (streamer_activity.weak_labels): speech whose every covering
 # dominant-voice window scores >= 0.45 is the streamer, < 0.10 someone else.
@@ -292,6 +308,7 @@ def keep_mask(words: Sequence[dict], voice: Optional[StreamerVoice],
         spans.append((start, max(end, start)))
         scores.append(1.0 if score is None else score)
     mask = [span is None or score >= KEEP_AT for span, score in zip(spans, scores)]
+    _fill_holes(mask, spans, scores)
 
     runs: List[List[int]] = []
     current: List[int] = []
@@ -326,6 +343,31 @@ def keep_mask(words: Sequence[dict], voice: Optional[StreamerVoice],
             for i in run:
                 mask[i] = False
     return mask
+
+
+def _fill_holes(mask: List[bool], spans: List[Optional[Tuple[float, float]]],
+                scores: List[float]) -> None:
+    """Keep the HOLE_* words in place: a short dropped run, inside a kept
+    sentence, that the detector still half-believes. Reads the plain per-word
+    answer, so one filled hole never makes the next one."""
+    plain = list(mask)
+    n = len(plain)
+    i = 0
+    while i < n:
+        if plain[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and not plain[j + 1]:
+            j += 1
+        if (0 < i and j + 1 < n and j - i + 1 <= HOLE_MAX_WORDS
+                and all(spans[k] is not None for k in range(i - 1, j + 2))
+                and spans[i][0] - spans[i - 1][1] <= HOLE_GAP_SEC
+                and spans[j + 1][0] - spans[j][1] <= HOLE_GAP_SEC
+                and all(scores[k] >= HOLE_FLOOR for k in range(i, j + 1))):
+            for k in range(i, j + 1):
+                mask[k] = True
+        i = j + 1
 
 
 def filter_words(words: Sequence[dict], voice: Optional[StreamerVoice],

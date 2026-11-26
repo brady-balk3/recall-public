@@ -179,3 +179,93 @@
 .share-dialog .share-destination-cue { height: 30px; padding: 0 12px; display: inline-grid; place-items: center; border-radius: var(--r-pill); background: var(--lg-button); box-shadow: var(--lg-button-bevel); font: 500 12.5px var(--f-ui); }
 .share-dialog .share-foot { display: flex; align-items: center; gap: 14px; }
 .share-dialog .share-note { flex: 1; margin: 0; font-size: 12.5px; color: var(--t3); }
+
+/* A tile plays on click; Edit sits under the duration for the direct path. */
+.x-edit {
+  position: absolute;
+  top: 40px;
+  right: 10px;
+  z-index: 3;
+  height: 26px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 13px;
+  font: 700 11.5px var(--f-ui);
+  color: #fff;
+  background: rgba(0, 0, 0, .55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-1) ease, background-color var(--dur-1) ease;
+}
+.x-edit svg { width: 13px; height: 13px; }
+.x-edit:hover { background: rgba(0, 0, 0, .78); }
+.x-clip:hover .x-edit, .x-clip:focus-within .x-edit { opacity: 1; }
+@media (hover: none) { .x-edit { opacity: 1; } }
+.x-clip .fr .x-play {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--dur-1) ease;
+  pointer-events: none;
+}
+.x-clip .fr .x-play svg { width: 44px; height: 44px; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .5)); }
+.x-clip .fr:hover .x-play, .x-clip .fr:focus-visible .x-play { opacity: 1; }
+
+/* Player: the render at its posting shape, details and actions beside it. */
+.project-dialog.clip-player {
+  --cp-h: min(calc(100vh - 96px), 820px);
+  display: flex;
+  position: relative;
+  width: auto;
+  max-width: calc(100vw - var(--studio-sidebar-w, 0px) - 48px);
+  flex-direction: row;
+  align-items: stretch;
+  gap: 22px;
+  padding: 18px;
+}
+.cp-frame {
+  flex: 0 0 auto;
+  height: var(--cp-h);
+  aspect-ratio: 9 / 16;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #000;
+  display: grid;
+  place-items: center;
+}
+.cp-frame video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.cp-empty { max-width: 220px; padding: 20px; text-align: center; font-size: 13px; line-height: 1.45; }
+.cp-side { width: 290px; display: flex; flex-direction: column; gap: 12px; padding: 6px 0 2px; min-width: 0; }
+.cp-head { padding-right: 34px; }
+.clip-player .cp-head h2 { font-size: 22px; line-height: 1.15; font-weight: 650; color: var(--t1); overflow-wrap: anywhere; }
+/* Last in the DOM so the focus trap lands on Edit first; drawn top-right. */
+.cp-close { position: absolute; top: 14px; right: 14px; }
+.clip-player p.cp-meta { margin: 0; font-size: 13px; line-height: 1.4; color: var(--t3); }
+.cp-actions { display: grid; gap: 8px; margin-top: 6px; }
+.cp-actions .btn { width: 100%; }
+.cp-actions kbd {
+  margin-left: 4px;
+  font: 700 10.5px var(--f-ui);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .14);
+  color: inherit;
+  opacity: .7;
+}
+.cp-actions .btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--h2); }
+.cp-nav { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cp-nav .icon-btn:disabled { opacity: .35; cursor: default; background: transparent; }
+.cp-nav span { font-size: 12.5px; }
+@media (max-width: 900px) {
+  .project-dialog.clip-player { flex-direction: column; max-height: calc(100vh - 48px); overflow: auto; --cp-h: min(calc(100vh - 300px), 640px); }
+  .cp-frame { align-self: center; }
+  .cp-side { width: auto; }
+}

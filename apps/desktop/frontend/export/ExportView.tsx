@@ -8,7 +8,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Poster, SessionPoster } from "../components/Posters";
 import { fmtClock } from "../lib/format";
-import { Check, ExportIcon, PlayCircle } from "../lib/icons";
+import { Check, ExportIcon, Play, PlayCircle, Scissors } from "../lib/icons";
 import { durationOf } from "../lib/reviewDeck";
 import type { Clip, ExportLayout, Session } from "../lib/store";
 import { hypeOf } from "../home/homeModel";
@@ -34,6 +34,8 @@ export interface ExportViewProps {
   onExportSelected: () => void;
   onExportIds: (clipIds: string[]) => void;
   onEdit: (session: Session, clip: Clip) => void;
+  /** Watch a clip in-app; `items` is the run the player's arrows step through. */
+  onPlay?: (items: ExportItem[], index: number) => void;
   onView: (view: View) => void;
   onChangeFormat: () => void;
   compilationsCount?: number;
@@ -62,7 +64,7 @@ export function groupByStream(items: ExportItem[]) {
 const EAGER_GROUPS = 3;
 
 export function ExportView(props: ExportViewProps) {
-  const { items, selectedIds, exporting, layout, captionsOn, onToggleSelect, onToggleSession, onClearSelection, onExportSelected, onExportIds, onEdit, onView, onChangeFormat, compilationsCount } = props;
+  const { items, selectedIds, exporting, layout, captionsOn, onToggleSelect, onToggleSession, onClearSelection, onExportSelected, onExportIds, onEdit, onPlay, onView, onChangeFormat, compilationsCount } = props;
   const [filter, setFilter] = useState<ExportFilter>("all");
   const groupsRef = useRef<HTMLDivElement>(null);
 
@@ -71,6 +73,12 @@ export function ExportView(props: ExportViewProps) {
   const visible = filter === "all" ? items : filter === "todo" ? items.filter((i) => !isExported(i)) : items.filter(isExported);
   const groups = groupByStream(visible);
   const selectedCount = items.reduce((n, { clip }) => n + (selectedIds.has(clip.id) ? 1 : 0), 0);
+  // Without a player wired in, a click edits, as it always did.
+  const open = (list: ExportItem[], index: number) => {
+    const item = list[index];
+    if (onPlay && item.clip.videoUrl) onPlay(list, index);
+    else onEdit(item.session, item.clip);
+  };
   const todoSeconds = todo.reduce((sum, { clip }) => sum + durationOf(clip), 0);
   const format = `1080×1920 · ${captionsOn ? "captions burned in" : "no captions"} · ${LAYOUT_LABEL[layout]}`;
 
@@ -101,10 +109,10 @@ export function ExportView(props: ExportViewProps) {
           <KeepersReel
             drift
             label="Clips ready to post"
-            items={todo.slice(0, 24).map(({ clip, session }) => ({
+            items={todo.slice(0, 24).map(({ clip }, index) => ({
               key: clip.id,
-              label: `Edit ${clip.hookLine || clip.title}`,
-              onOpen: () => onEdit(session, clip),
+              label: `${onPlay ? "Play" : "Edit"} ${clip.hookLine || clip.title}`,
+              onOpen: () => open(todo, index),
               content: (
                 <>
                   <Poster clip={clip} className="rl-media" />
@@ -152,17 +160,23 @@ export function ExportView(props: ExportViewProps) {
                     <button type="button" className="btn sm ghost" aria-pressed={allPicked} onClick={() => onToggleSession(session.id)}>{allPicked ? "Clear" : "Select all"}</button>
                   </div>
                   <LazyFill eager={groupIndex < EAGER_GROUPS} count={groupItems.length} className="x-clips" placeholderClass="x-ph">
-                    {() => groupItems.map((item) => {
+                    {() => groupItems.map((item, itemIndex) => {
                       const { clip } = item;
                       const selected = selectedIds.has(clip.id);
                       return (
                         <article key={clip.id} className={`x-clip ${selected ? "is-selected" : ""}`}>
-                          <button type="button" className="fr" onClick={() => onEdit(session, clip)} aria-label={`Edit ${clip.title} from ${session.name}`}>
+                          <button type="button" className="fr" onClick={() => open(groupItems, itemIndex)} aria-label={`${onPlay && clip.videoUrl ? "Play" : "Edit"} ${clip.title} from ${session.name}`}>
                             <Poster clip={clip} className="rl-media" />
+                            {onPlay && clip.videoUrl && <span className="x-play" aria-hidden="true"><Play /></span>}
                             <span className="dur num">{fmtClock(durationOf(clip))}</span>
                             {isExported(item) && <span className="state badge keep"><Check aria-hidden="true" />Exported</span>}
                             {clip.captionsMissing && <span className="cap-miss badge danger" title="Captions are on, but this render went out without them">No captions</span>}
                           </button>
+                          {onPlay && clip.videoUrl && (
+                            <button type="button" className="x-edit" onClick={() => onEdit(session, clip)} aria-label={`Edit ${clip.title} in the Cutting Room`}>
+                              <Scissors aria-hidden="true" />Edit
+                            </button>
+                          )}
                           <button type="button" className={`x-sel ${selected ? "on" : ""}`} role="checkbox" aria-checked={selected} aria-label={`${selected ? "Deselect" : "Select"} ${clip.title} for export`} onClick={() => onToggleSelect(clip.id)}>
                             {selected && <Check aria-hidden="true" />}
                           </button>
