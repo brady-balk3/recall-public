@@ -21,16 +21,18 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 TARGET = TOOLS / "twitchdownloader"
 URL = (
-    "https://github.com/lay295/TwitchDownloader/releases/download/1.56.4/"
-    "TwitchDownloaderCLI-1.56.4-Windows-x64.zip"
+    "https://github.com/lay295/TwitchDownloader/releases/download/1.56.6/"
+    "TwitchDownloaderCLI-1.56.6-Windows-x64.zip"
 )
-ARCHIVE_BYTES = 45795843
-ARCHIVE_SHA256 = "2d0545fd22d0860aaeafb14afa771270b4351a8535a915fc6c6488d6aec31f42"
+ARCHIVE_BYTES = 39881905
+ARCHIVE_SHA256 = "5372e234b986989f62063bc5eea9c5875ec55ddced0d01336347371a86722971"
 FILES = {
-    "TwitchDownloaderCLI.exe": (68441306, "c2f08e759ef110ed420bbb8419fd7b1cbcae59c80e964f270d7ff6ea1e05472c"),
+    "TwitchDownloaderCLI.exe": (55433935, "847af1f828d3df37e0b969e082b345784855254247414fb5933a5c7e7654726a"),
     "COPYRIGHT.txt": (2199, "0bbe7b0458bed417f70981a598fd257a5fee32fe3e70ccdf178774b9aa0dbf3e"),
     "THIRD-PARTY-LICENSES.txt": (156975, "826f542cf7f4ee8e06f75876a6066e2ec370b28803b764990b47b9e50cd742ad"),
 }
+# Shipped in the release archive but not installed: native debug symbols.
+SKIPPED = {"libHarfBuzzSharp.pdb"}
 
 
 def _sha256(path: Path) -> str:
@@ -91,7 +93,7 @@ def fetch(archive: Path | None = None) -> str:
         payload = stage / "payload"
         payload.mkdir()
         with zipfile.ZipFile(package) as bundle:
-            if set(bundle.namelist()) != set(FILES):
+            if set(bundle.namelist()) != set(FILES) | SKIPPED:
                 raise ValueError("TwitchDownloader archive file list changed")
             for name, (size, digest) in FILES.items():
                 member = bundle.getinfo(name)

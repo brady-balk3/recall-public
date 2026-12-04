@@ -689,14 +689,14 @@ if _ffmpeg_digest.hexdigest() != _ffmpeg_sha256:
 datas.append((_ffmpeg_path, "ffmpeg"))
 
 # Twitch VOD and chat ingestion need the CLI on a clean Windows install. Use the
-# three files from the official 1.56.4 Windows x64 release together: its
+# three files from the official 1.56.6 Windows x64 release together: its
 # COPYRIGHT.txt requires both notices to accompany redistributed binaries.
-# Release archive: lay295/TwitchDownloader, tag 1.56.4,
-# TwitchDownloaderCLI-1.56.4-Windows-x64.zip (SHA-256
-# 2d0545fd22d0860aaeafb14afa771270b4351a8535a915fc6c6488d6aec31f42).
+# Release archive: lay295/TwitchDownloader, tag 1.56.6,
+# TwitchDownloaderCLI-1.56.6-Windows-x64.zip (SHA-256
+# 5372e234b986989f62063bc5eea9c5875ec55ddced0d01336347371a86722971).
 _twitchdl_dir = os.path.join(PROJECT_ROOT, "tools", "twitchdownloader")
 _twitchdl_files = {
-    "TwitchDownloaderCLI.exe": "c2f08e759ef110ed420bbb8419fd7b1cbcae59c80e964f270d7ff6ea1e05472c",
+    "TwitchDownloaderCLI.exe": "847af1f828d3df37e0b969e082b345784855254247414fb5933a5c7e7654726a",
     "COPYRIGHT.txt": "0bbe7b0458bed417f70981a598fd257a5fee32fe3e70ccdf178774b9aa0dbf3e",
     "THIRD-PARTY-LICENSES.txt": "826f542cf7f4ee8e06f75876a6066e2ec370b28803b764990b47b9e50cd742ad",
 }
