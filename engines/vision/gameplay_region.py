@@ -80,6 +80,17 @@ STRUCTURAL_EDGE_GUARD_FRAC = 0.012
 # false-positive case).
 STRUCTURAL_DARK_WINDOW_MIN_AREA = 0.50
 STRUCTURAL_MIN_ASPECT_SCORE = 0.72  # admits 4:3 through ultrawide landscape
+# A game capture pushed flush into a corner of the canvas has no border line
+# on its flush sides: the frame edge IS the border, and Hough never sees it.
+# IvyBloomz 2026-11-28 ran 35 minutes as a borderless [0, 0, 0.75, 0.75]
+# window on black; every sample read None, the export cover-cropped the whole
+# canvas, and five clips came out with the black canvas as their bottom 18%.
+# The frame edges therefore stand in for up to two ADJACENT missing sides.
+# Such a candidate leans on the canvas outside being near-empty (a frame edge
+# is no evidence of a border), so it must clear a much higher inside/outside
+# edge ratio: that scene measured 10.6-14.2, where a fullscreen game's own HUD
+# lines score ~1-2 because gameplay surrounds them on every side.
+STRUCTURAL_FLUSH_MIN_EDGE_CONTRAST = 4.0
 STRUCTURAL_MIN_MOTION_CONTRAST = 1.25
 STRUCTURAL_SAMPLE_INTERVAL = 90.0
 STRUCTURAL_MAX_SAMPLES = 180
@@ -255,11 +266,15 @@ def detect_structural_content_box(frame_img) -> Optional[List[float]]:
             horizontal.append(((y1 + y2) / 2.0, x1, x2))
         if abs(x2 - x1) <= vertical_slop and abs(y2 - y1) >= 0.18 * height:
             vertical.append(((x1 + x2) / 2.0, y1, y2))
-    if len(horizontal) < 2 or len(vertical) < 2:
+    # Every candidate needs a real line on each axis; a flush window's other
+    # side on that axis is the frame edge (see STRUCTURAL_FLUSH_MIN_EDGE_CONTRAST).
+    if not horizontal or not vertical:
         return None
 
     h_clusters = _cluster_lines(horizontal, max(4.0, 0.012 * height))
     v_clusters = _cluster_lines(vertical, max(4.0, 0.012 * width))
+    h_clusters += [_frame_edge(0.0, width), _frame_edge(float(height), width)]
+    v_clusters += [_frame_edge(0.0, height), _frame_edge(float(width), height)]
     candidates = []
     for left in v_clusters:
         for right in v_clusters:
@@ -278,6 +293,14 @@ def detect_structural_content_box(frame_img) -> Optional[List[float]]:
                     area = box_w * box_h
                     if not STRUCTURAL_MIN_AREA <= area <= STRUCTURAL_MAX_AREA:
                         continue
+                    # Flush sides must share a corner: a window flush on two
+                    # opposite sides is a letterbox, which this does not model.
+                    flush_x = left.get("frame_edge", False) or right.get("frame_edge", False)
+                    flush_y = top.get("frame_edge", False) or bottom.get("frame_edge", False)
+                    if (left.get("frame_edge") and right.get("frame_edge")) or (
+                            top.get("frame_edge") and bottom.get("frame_edge")):
+                        continue
+                    flush = flush_x or flush_y
 
                     top_cov = _line_coverage(top, left["position"], right["position"])
                     bottom_cov = _line_coverage(bottom, left["position"], right["position"])
@@ -301,6 +324,8 @@ def detect_structural_content_box(frame_img) -> Optional[List[float]]:
                         and area < STRUCTURAL_DARK_WINDOW_MIN_AREA
                     ):
                         continue
+                    if flush and edge_contrast < STRUCTURAL_FLUSH_MIN_EDGE_CONTRAST:
+                        continue
 
                     pixel_aspect = (
                         (right["position"] - left["position"])
@@ -323,17 +348,31 @@ def detect_structural_content_box(frame_img) -> Optional[List[float]]:
                         + 0.04 * min(edge_contrast, 3.0)
                         - 0.08 * edge_count
                     )
-                    candidates.append((confidence, [
+                    candidates.append((flush, confidence, [
                         left["position"] / width,
                         top["position"] / height,
                         box_w,
                         box_h,
                     ]))
 
-    if not candidates:
+    # A window with four drawn borders always outranks a flush reading, so
+    # layouts that already resolved keep exactly the box they had.
+    bordered = [item for item in candidates if not item[0]]
+    pool = bordered or candidates
+    if not pool:
         return None
-    _, best = max(candidates, key=lambda item: item[0])
+    _, _, best = max(pool, key=lambda item: item[1])
     return [round(float(value), 4) for value in best]
+
+
+def _frame_edge(position: float, length: float) -> dict:
+    """A frame edge as a full-coverage border cluster for a flush window."""
+    return {
+        "position": position,
+        "positions": [position],
+        "spans": [(0.0, float(length))],
+        "frame_edge": True,
+    }
 
 
 def detect_gameplay_box_at(video_path: str, timestamp: float) -> Optional[List[float]]:
