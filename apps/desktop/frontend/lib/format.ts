@@ -34,3 +34,15 @@ export function fmtDurationHuman(sec?: number | null): string {
   if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
   return `${Math.max(1, m)}m`;
 }
+
+/** "today" / "yesterday" / "3 days ago", counted in local calendar days. */
+export function fmtDaysAgo(timestamp: number, now = Date.now()): string {
+  const day = (t: number) => {
+    const d = new Date(t);
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  };
+  const days = Math.max(0, Math.round((day(now) - day(timestamp)) / 86_400_000));
+  if (days === 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days} days ago`;
+}

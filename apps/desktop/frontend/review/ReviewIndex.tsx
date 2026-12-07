@@ -5,16 +5,20 @@
  * them, the maybes you haven't settled, what your decisions say so far, and
  * the streams you've finished.
  */
+import { useCallback, useEffect, useState } from "react";
 import { Poster, SessionPoster } from "../components/Posters";
-import { fmtClock, fmtDurationHuman } from "../lib/format";
-import { Play } from "../lib/icons";
+import { apiFetch } from "../lib/api";
+import { fmtClock, fmtDaysAgo, fmtDurationHuman } from "../lib/format";
+import { Download, Play, RefreshCw } from "../lib/icons";
+import { usePolling } from "../lib/polling";
 import { primaryReviewDeckClips } from "../lib/reviewDeck";
-import type { Clip, Session } from "../lib/store";
+import { useJobStore, type Clip, type Session } from "../lib/store";
 import { hypeOf, undecidedClips, waitingSessions } from "../home/homeModel";
 import { SessionList } from "../library/LibraryView";
 import { KeepersReel } from "../ui/KeepersReel";
 import { MomentCurve } from "../ui/MomentCurve";
-import { isFromTwitch, sessionDate } from "../ui/SessionCard";
+import { isFromTwitch } from "../ui/SessionCard";
+import { useSourceRestore } from "./SourceRestore";
 
 export interface ReviewIndexProps {
   sessions: Session[];
@@ -163,8 +167,12 @@ function DeckRow({ session, onStart, onOpenDeck, onWatch }: { session: Session; 
       <div className="deck-copy">
         <h2 className="disp" id={`deck-${session.id}`}>{session.name}</h2>
         <span className="t3 deck-meta">
-          {sessionDate(session)} · {isFromTwitch(session) ? "Twitch" : "Recording"}{session.vodDuration ? ` · ${fmtDurationHuman(session.vodDuration)}` : ""}
+          <time dateTime={new Date(session.createdAt || session.updatedAt).toISOString()} title={`Scanned ${new Date(session.createdAt || session.updatedAt).toLocaleString()}`}>
+            Scanned {fmtDaysAgo(session.createdAt || session.updatedAt)}
+          </time>
+          {" · "}{streamDate(session)}{isFromTwitch(session) ? "Twitch" : "Recording"}{session.vodDuration ? ` · ${fmtDurationHuman(session.vodDuration)}` : ""}
         </span>
+        <DeckSource session={session} />
         <span className="deck-progress">
           <span className="deck-bar" aria-hidden="true"><i style={{ transform: `scaleX(${deck.length ? decided / deck.length : 0})` }} /></span>
           <span className="t3 num">{decided ? `${decided} of ${deck.length} decided` : `${deck.length} moments, none decided yet`}</span>
@@ -183,5 +191,111 @@ function DeckRow({ session, onStart, onOpenDeck, onWatch }: { session: Session; 
         ))}
       </div>
     </article>
+  );
+}
+
+/** "Stream Dec 2 · " when the VOD's own date is known, else nothing. */
+function streamDate(session: Session) {
+  if (!session.sourceDate) return "";
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(session.sourceDate) ? `${session.sourceDate}T00:00` : session.sourceDate);
+  if (Number.isNaN(date.getTime())) return "";
+  return `Stream ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} · `;
+}
+
+function gigabytes(bytes?: number) {
+  return bytes ? ` · ${(bytes / 1024 ** 3).toFixed(1)} GB` : "";
+}
+
+/**
+ * The stream's recording ages off this PC after the retention window. Review
+ * previews survive that, but trims, the Cutting Room and final exports don't,
+ * and a deck whose previews were cleared too can't be reviewed at all. Say so
+ * on the card, and bring it back with one click. When previews were cleared
+ * as well, the same click rebuilds them once the download lands, so the deck
+ * is ready to review with no second trip.
+ */
+function DeckSource({ session }: { session: Session }) {
+  const apiEndpoint = useJobStore((state) => state.settings.apiEndpoint);
+  const refreshJobs = useJobStore((state) => state.refreshJobs);
+  const hydrateSessionClips = useJobStore((state) => state.hydrateSessionClips);
+  const addLog = useJobStore((state) => state.addLog);
+  const media = session.media;
+  const sourceState = media?.source_state;
+  const restore = useSourceRestore(session.id, apiEndpoint, sourceState === "restorable");
+  const [rebuilding, setRebuilding] = useState(false);
+  const previewsMissing = media ? media.rebuildable + media.unavailable : 0;
+  const twitch = isFromTwitch(session);
+
+  // The download landed: refresh the card, then rebuild cleared previews.
+  useEffect(() => {
+    if (restore.state !== "ready") return;
+    void (async () => {
+      await refreshJobs();
+      addLog(`${session.name} is back on your PC.`, "success");
+      if (!previewsMissing) return;
+      const response = await apiFetch(`/jobs/${session.id}/media/rebuild`, { method: "POST" }, apiEndpoint).catch(() => null);
+      const result = await response?.json().catch(() => ({})) as { status?: string; total?: number } | undefined;
+      if (result?.status === "rebuilding" || result?.status === "already_running") {
+        setRebuilding(true);
+        addLog(`Rebuilding ${result.total ?? previewsMissing} clip previews for ${session.name}.`, "info");
+      }
+    })();
+    // Runs once per finished download; previewsMissing is read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restore.state]);
+
+  const pollRebuild = useCallback(async (isCurrent: () => boolean) => {
+    const response = await apiFetch(`/jobs/${session.id}/media-status`, undefined, apiEndpoint).catch(() => null);
+    if (!isCurrent() || !response?.ok) return;
+    const status = await response.json().catch(() => null) as { rebuild?: { status?: string } } | null;
+    if (!isCurrent() || status?.rebuild?.status === "rebuilding") return;
+    setRebuilding(false);
+    await refreshJobs();
+    await hydrateSessionClips(session.id);
+    addLog(`Clip previews rebuilt for ${session.name}. Ready to review.`, "success");
+  }, [session.id, session.name, apiEndpoint, refreshJobs, hydrateSessionClips, addLog]);
+  usePolling(pollRebuild, 3000, { enabled: rebuilding, whileInactive: true });
+
+  if (rebuilding) {
+    return (
+      <span className="deck-source" role="status">
+        <span className="badge"><RefreshCw className="is-spinning" aria-hidden="true" />Rebuilding {previewsMissing} previews</span>
+      </span>
+    );
+  }
+  if (restore.state === "restoring") {
+    const progress = Math.max(0, Math.min(1, restore.status?.restore_progress?.progress ?? 0));
+    return (
+      <span className="deck-source is-busy" role="status" aria-live="polite">
+        <span className="badge"><Download aria-hidden="true" />Downloading the VOD <b className="num">{Math.round(progress * 100)}%</b></span>
+        <span className="deck-source-bar" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>
+        <button type="button" className="btn sm ghost" onClick={() => void restore.cancel()}>Cancel</button>
+      </span>
+    );
+  }
+  if (sourceState === "gone") {
+    return (
+      <span className="deck-source">
+        <span className="badge danger">{twitch ? "VOD gone from Twitch" : "Recording moved or deleted"}</span>
+        <span className="t3">{previewsMissing ? "Only the scores and your calls are left." : "Previews still play. Trims and exports can't be cut."}</span>
+      </span>
+    );
+  }
+  if (sourceState !== "restorable") return null;
+  const failed = restore.state === "failed";
+  return (
+    <span className="deck-source" role={failed ? "alert" : undefined}>
+      <span className="badge maybe">{failed ? "Download didn't finish" : "VOD aged off your PC"}</span>
+      <button type="button" className="btn sm" onClick={() => void restore.start()}>
+        <Download aria-hidden="true" />{failed ? "Try again" : `Download VOD${gigabytes(restore.status?.file_size_bytes)}`}
+      </button>
+      <span className="t3">
+        {failed && restore.error
+          ? restore.error
+          : previewsMissing
+            ? "Previews were cleared too. They rebuild once it's back."
+            : "Previews still play. Download it to trim or export."}
+      </span>
+    </span>
   );
 }

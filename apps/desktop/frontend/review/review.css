@@ -32,6 +32,13 @@
 .deck-bar { flex: 0 1 280px; height: 4px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
 .deck-bar i { display: block; height: 100%; background: var(--heat); transform-origin: left center; }
 .deck-cta { display: flex; gap: 8px; margin-top: 4px; }
+/* The stream's recording left the PC: say so, and bring it back in place. */
+.deck-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 12.5px; }
+.deck-source .badge b { font-weight: 700; }
+.deck-source .btn.sm { height: 26px; }
+.deck-source .is-spinning { animation: dk-spin .8s linear infinite; }
+.deck-source-bar { flex: 0 1 160px; height: 4px; border-radius: 2px; background: var(--fill-2); overflow: hidden; }
+.deck-source-bar i { display: block; height: 100%; background: var(--heat); transform-origin: left center; transition: transform var(--dur-2) var(--ease-out); }
 .deck-thumbs { display: flex; gap: 8px; }
 .deck-thumb {
   position: relative;
@@ -193,6 +200,7 @@
   box-shadow: inset 0 1px 0 rgba(255,255,255,.42), inset -1px -1px 0 rgba(255,255,255,.06), 0 24px 60px rgba(0,0,0,.5);
 }
 @media (prefers-reduced-motion: reduce) {
+  .deck-source .is-spinning { animation: none; }
   #view-theater .theater-actions button:active { transform: none; }
 }
 
